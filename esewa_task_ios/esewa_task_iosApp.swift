@@ -9,11 +9,6 @@ import SwiftUI
 
 @main
 struct esewa_task_iosApp: App {
-    init() {
-        // Initialize Flutter engine early in app lifecycle
-        FlutterManager.shared.initializeFlutter()
-    }
-    
     var body: some Scene {
         WindowGroup {
             ContentView()

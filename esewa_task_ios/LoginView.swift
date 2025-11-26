@@ -10,13 +10,13 @@ import SwiftUI
 struct LoginView: View {
     @Binding var selectedItem: [String: Any]?
     @Binding var showItemResult: Bool
+    let onLoginSuccess: (String) -> Void
     
     @State private var username = ""
     @State private var password = ""
-    @State private var showFlutter = false
     @State private var showError = false
     @State private var errorMessage = ""
-    @State private var userUuid = ""
+    @State private var selectedTheme: String = "light"
     
     private enum Constants {
         static let minCredentialsLength = 3
@@ -25,9 +25,11 @@ struct LoginView: View {
     }
     
     init(selectedItem: Binding<[String: Any]?> = .constant(nil), 
-         showItemResult: Binding<Bool> = .constant(false)) {
+         showItemResult: Binding<Bool> = .constant(false),
+         onLoginSuccess: @escaping (String) -> Void = { _ in }) {
         self._selectedItem = selectedItem
         self._showItemResult = showItemResult
+        self.onLoginSuccess = onLoginSuccess
     }
     
     var body: some View {
@@ -35,6 +37,7 @@ struct LoginView: View {
             VStack(spacing: 24) {
                 headerView
                 loginForm
+                themeSelector
                 loginButton
                 Spacer()
             }
@@ -44,14 +47,24 @@ struct LoginView: View {
             } message: {
                 Text(errorMessage)
             }
-            .fullScreenCover(isPresented: $showFlutter) {
-                FlutterWrapperView(
-                    userUuid: userUuid,
-                    selectedItem: $selectedItem,
-                    showItemResult: $showItemResult
-                )
+            .onAppear {
+                // Reset state when view appears
+                resetState()
             }
         }
+    }
+    
+    // MARK: - State Management
+    
+    private func resetState() {
+        // Reset form fields
+        username = ""
+        password = ""
+        showError = false
+        errorMessage = ""
+        
+        // Reload theme from cache
+        selectedTheme = FlutterManager.shared.getThemeMode()
     }
     
     // MARK: - View Components
@@ -82,6 +95,39 @@ struct LoginView: View {
         .padding(.horizontal, 24)
     }
     
+    private var themeSelector: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Theme")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            
+            HStack(spacing: 16) {
+                ThemeOption(
+                    title: "Light",
+                    icon: "sun.max.fill",
+                    isSelected: selectedTheme == "light"
+                ) {
+                    withAnimation {
+                        selectedTheme = "light"
+                    }
+                    FlutterManager.shared.setThemeMode("light")
+                }
+                
+                ThemeOption(
+                    title: "Dark",
+                    icon: "moon.fill",
+                    isSelected: selectedTheme == "dark"
+                ) {
+                    withAnimation {
+                        selectedTheme = "dark"
+                    }
+                    FlutterManager.shared.setThemeMode("dark")
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+    
     private var loginButton: some View {
         Button(action: handleLogin) {
             Text("Sign In")
@@ -105,9 +151,13 @@ struct LoginView: View {
     private func handleLogin() {
         guard validateInput() else { return }
         
-        userUuid = UUID().uuidString
-        FlutterManager.shared.setUserInfo(uuid: userUuid)
-        showFlutter = true
+        // Set theme and generate UUID synchronously for better performance
+        FlutterManager.shared.setThemeMode(selectedTheme)
+        let newUuid = UUID().uuidString
+        FlutterManager.shared.setUserInfo(uuid: newUuid)
+        
+        // Notify parent view to show Flutter immediately
+        onLoginSuccess(newUuid)
     }
     
     private func validateInput() -> Bool {
@@ -144,11 +194,40 @@ private struct FormField: View {
             if isSecure {
                 SecureField("Enter your \(label.lowercased())", text: $text)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
+                    .submitLabel(.next)
             } else {
                 TextField("Enter your \(label.lowercased())", text: $text)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
                     .autocapitalization(.none)
+                    .submitLabel(.next)
+                    .textContentType(.username)
             }
+        }
+    }
+}
+
+// MARK: - ThemeOption Component
+
+private struct ThemeOption: View {
+    let title: String
+    let icon: String
+    let isSelected: Bool
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.title3)
+                Text(title)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(isSelected ? Color.blue : Color(.systemGray5))
+            .foregroundColor(isSelected ? .white : .primary)
+            .cornerRadius(8)
         }
     }
 }

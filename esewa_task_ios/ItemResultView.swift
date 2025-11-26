@@ -25,14 +25,41 @@ struct ItemResultView: View {
                     .font(.title)
                     .fontWeight(.bold)
                 
+                // Item Image
+                if let imageUrlString = selectedItem["image_url"] as? String,
+                   let imageUrl = URL(string: imageUrlString) {
+                    AsyncImage(url: imageUrl) { phase in
+                        switch phase {
+                        case .empty:
+                            ProgressView()
+                                .frame(width: 200, height: 200)
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: 200, maxHeight: 200)
+                                .cornerRadius(12)
+                        case .failure:
+                            Image(systemName: "photo")
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 200, height: 200)
+                                .foregroundColor(.gray)
+                        @unknown default:
+                            EmptyView()
+                        }
+                    }
+                    .padding(.bottom, 8)
+                }
+                
                 // Item Details
                 VStack(alignment: .leading, spacing: 16) {
                     if let title = selectedItem["title"] as? String {
                         DetailRow(label: "Title", value: title)
                     }
                     
-                    if let price = selectedItem["price"] {
-                        DetailRow(label: "Price", value: "$\(price)")
+                    if let priceRowText = formattedPriceText() {
+                        DetailRow(label: "Price", value: priceRowText)
                     }
                     
                     if let id = selectedItem["id"] {
@@ -42,6 +69,11 @@ struct ItemResultView: View {
                     if let currency = selectedItem["currency"] as? String {
                         DetailRow(label: "Currency", value: currency)
                     }
+                    
+                    if let imageUrl = selectedItem["image_url"] as? String {
+                        DetailRow(label: "Image URL", value: imageUrl)
+                            .lineLimit(2)
+                    }
                 }
                 .padding()
                 .background(Color(.systemGray6))
@@ -49,24 +81,33 @@ struct ItemResultView: View {
                 .padding(.horizontal, 24)
                 
                 Spacer()
-                
-                // Action Button
-                Button(action: {
-                    dismiss()
-                }) {
-                    Text("Back to Login")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.blue)
-                        .cornerRadius(12)
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
             }
             .navigationTitle("Payment Result")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(false)
+        }
+    }
+    
+    // MARK: - Helpers
+    
+    private func formattedPriceText() -> String? {
+        guard let price = selectedItem["price"] else { return nil }
+        
+        let priceValue: String
+        if let number = price as? NSNumber {
+            priceValue = String(format: "%.2f", number.doubleValue)
+        } else if let doubleVal = price as? Double {
+            priceValue = String(format: "%.2f", doubleVal)
+        } else if let intVal = price as? Int {
+            priceValue = String(format: "%.2f", Double(intVal))
+        } else {
+            priceValue = "\(price)"
+        }
+        
+        if let currency = selectedItem["currency"] as? String, !currency.isEmpty {
+            return "\(currency) \(priceValue)"
+        } else {
+            return "$\(priceValue)"
         }
     }
 }
@@ -74,9 +115,10 @@ struct ItemResultView: View {
 struct DetailRow: View {
     let label: String
     let value: String
+    var lineLimit: Int? = nil
     
     var body: some View {
-        HStack {
+        HStack(alignment: .top) {
             Text(label + ":")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
@@ -84,6 +126,8 @@ struct DetailRow: View {
             Text(value)
                 .font(.subheadline)
                 .fontWeight(.medium)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(lineLimit)
         }
     }
 }
@@ -96,4 +140,3 @@ struct DetailRow: View {
         "currency": "USD"
     ])
 }
-

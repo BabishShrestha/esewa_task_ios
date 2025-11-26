@@ -13,46 +13,108 @@ struct FlutterWrapperView: UIViewControllerRepresentable {
     let userUuid: String
     @Binding var selectedItem: [String: Any]?
     @Binding var showItemResult: Bool
+    var onDismiss: (() -> Void)?
     
-    func makeUIViewController(context: Context) -> FlutterViewController {
-        FlutterManager.shared.initializeFlutter()
-        
-        if !userUuid.isEmpty {
-            FlutterManager.shared.setUserInfo(uuid: userUuid)
-        }
-        
-        let coordinator = FlutterCoordinator(
-            onLogout: { dismiss() },
-            onItemSelected: { item in
-                selectedItem.wrappedValue = item
-                dismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    showItemResult.wrappedValue = true
-                }
-            }
+    func makeCoordinator() -> CoordinatorWrapper {
+        // SwiftUI will call this and manage the coordinator lifecycle
+        return CoordinatorWrapper(
+            selectedItem: $selectedItem,
+            showItemResult: $showItemResult,
+            onDismiss: onDismiss
         )
-        
-        FlutterManager.shared.delegate = coordinator
-        return FlutterManager.shared.getFlutterViewController()
     }
     
-    func updateUIViewController(_ uiViewController: FlutterViewController, context: Context) {}
+    func makeUIViewController(context: Context) -> FlutterViewController {
+        print("📱 FlutterWrapperView: Creating FlutterViewController with UUID: \(userUuid)")
+        
+        // CRITICAL: Explicitly reload theme from cache to ensure we have the latest value
+        // This must happen BEFORE initializing Flutter engine
+        FlutterManager.shared.reloadThemeFromCache()
+        let currentTheme = FlutterManager.shared.getThemeMode()
+        print("📱 FlutterWrapperView: Theme loaded from cache: \(currentTheme)")
+        
+        // CRITICAL: Set user info BEFORE initializing Flutter engine
+        // Flutter's main() runs immediately when engine starts, so UUID must be set first
+        if !userUuid.isEmpty {
+            FlutterManager.shared.setUserInfo(uuid: userUuid)
+            print("📱 FlutterWrapperView: UUID set before engine initialization")
+        } else {
+            print("⚠️ FlutterWrapperView: userUuid is empty!")
+        }
+        
+        // Now initialize Flutter engine (this will trigger Flutter's main() which calls getConfig())
+        FlutterManager.shared.initializeFlutter()
+        
+        // Verify theme is still correct after initialization
+        let themeAfterInit = FlutterManager.shared.getThemeMode()
+        print("📱 FlutterWrapperView: Theme after init: \(themeAfterInit)")
+        
+        // Set delegate using the coordinator from context (SwiftUI manages this)
+        FlutterManager.shared.delegate = context.coordinator
+        print("📱 FlutterWrapperView: Delegate set on FlutterManager")
+        
+        // Now create the view controller (method channel will be set up here)
+        let controller = FlutterManager.shared.getFlutterViewController()
+        
+        print("📱 FlutterWrapperView: FlutterViewController created")
+        return controller
+    }
+    
+    func updateUIViewController(_ uiViewController: FlutterViewController, context: Context) {
+        // Ensure delegate is always set (in case it was cleared)
+        if FlutterManager.shared.delegate !== context.coordinator {
+            FlutterManager.shared.delegate = context.coordinator
+            print("📱 FlutterWrapperView: Updated delegate in updateUIViewController")
+        }
+    }
 }
 
-private final class FlutterCoordinator: FlutterManagerDelegate {
-    private let onLogout: () -> Void
-    private let onItemSelected: ([String: Any]) -> Void
+// Wrapper class to hold bindings and callbacks
+final class CoordinatorWrapper: FlutterManagerDelegate {
+    @Binding var selectedItem: [String: Any]?
+    @Binding var showItemResult: Bool
+    var onDismiss: (() -> Void)?
     
-    init(onLogout: @escaping () -> Void, onItemSelected: @escaping ([String: Any]) -> Void) {
-        self.onLogout = onLogout
-        self.onItemSelected = onItemSelected
+    init(selectedItem: Binding<[String: Any]?>, showItemResult: Binding<Bool>, onDismiss: (() -> Void)?) {
+        self._selectedItem = selectedItem
+        self._showItemResult = showItemResult
+        self.onDismiss = onDismiss
     }
     
     func flutterDidLogout() {
-        onLogout()
+        print("📱 CoordinatorWrapper: Logout callback triggered")
+        
+        // Clear all cached data
+        FlutterManager.shared.clearAllCache()
+        
+        DispatchQueue.main.async { [weak self] in
+            self?.onDismiss?()
+        }
     }
     
     func flutterDidSelectItem(item: [String: Any]) {
-        onItemSelected(item)
+        print("📱 CoordinatorWrapper: Item selected callback triggered with item: \(item)")
+        print("📱 CoordinatorWrapper: Item details: \(item)")
+        
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else {
+                print("⚠️ CoordinatorWrapper: Self is nil in async block")
+                return
+            }
+            
+            // Set the selected item first
+            self.selectedItem = item
+            print("📱 CoordinatorWrapper: selectedItem set to: \(item)")
+            
+            // Show the result sheet first (while Flutter view is still visible)
+            // This way the sheet appears on top of Flutter view
+            self.showItemResult = true
+            print("📱 CoordinatorWrapper: showItemResult set to true")
+            
+            // Then dismiss Flutter view after a brief delay to allow sheet to appear
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self.onDismiss?()
+            }
+        }
     }
 }
