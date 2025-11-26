@@ -8,14 +8,16 @@
 import SwiftUI
 
 struct ContentView: View {
+    @State private var selectedItem: [String: Any]?
+    @State private var showItemResult = false
+    
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
-        }
-        .padding()
+        LoginView(selectedItem: $selectedItem, showItemResult: $showItemResult)
+            .sheet(isPresented: $showItemResult) {
+                if let item = selectedItem {
+                    ItemResultView(selectedItem: item)
+                }
+            }
     }
 }
 

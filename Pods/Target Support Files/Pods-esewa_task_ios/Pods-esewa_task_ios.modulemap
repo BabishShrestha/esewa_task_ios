@@ -1,0 +1,6 @@
+framework module Pods_esewa_task_ios {
+  umbrella header "Pods-esewa_task_ios-umbrella.h"
+
+  export *
+  module * { export * }
+}
